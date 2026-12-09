@@ -6,6 +6,13 @@
 
 CareOps Compass is a synthetic-data assessment workspace and MCP agent for healthcare administrative automation. It gathers evidence, compares interventions, estimates monthly staff capacity, and exports a decision brief.
 
+## What healthcare teams can do with Compass
+
+- **Compare options before committing to a pilot.** See how process changes, rules-based automation, and AI compare against the same operational problem, and see the potential staff capacity modeled from the available evidence.
+- **Keep the business case current as plans change.** If only one clinic can participate, Compass recalculates the estimate for that clinic and flags what IT needs to confirm before the team relies on the new numbers.
+- **Give reviewers control over disputed figures.** If two studies disagree, Compass shows both sources and pauses the estimate until someone verifies which figures apply. Staff also review and save any evidence Compass pulls from their notes.
+- **Pick up where the team left off.** Assessments retain their progress between reviews. When an assessment step fails, Compass retries it, keeps completed work, and holds the decision brief until that step succeeds.
+
 ## Use case: Reduce specialty referral delays
 
 ![Illustrated referral use case showing incomplete referrals, three options, a one-clinic pilot, and a six-week review](docs/referral-use-case.png)
