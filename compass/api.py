@@ -1,0 +1,51 @@
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi.staticfiles import StaticFiles
+
+from .brief import make_brief
+from .domain import Evidence, Intake
+from .store import Store
+
+
+def create_app(store=None):
+    store = store if store is not None else Store()
+    app = FastAPI(title="CareOps Compass")
+
+    @app.exception_handler(KeyError)
+    async def missing_case(request: Request, error: KeyError):
+        return JSONResponse({"detail": "Assessment not found."}, status_code=404)
+
+    @app.get("/healthz")
+    def health():
+        return {"status": "ok"}
+
+    @app.get("/api/cases")
+    def list_cases():
+        return store.list()
+
+    @app.post("/api/cases", status_code=201)
+    def create_case(intake: Intake):
+        return store.create(intake)
+
+    @app.get("/api/cases/{case_id}")
+    def get_case(case_id: str):
+        return store.get(case_id)
+
+    @app.post("/api/cases/{case_id}/evidence", status_code=201)
+    def record_evidence(case_id: str, evidence: Evidence):
+        try:
+            return store.add(case_id, evidence)
+        except ValueError as error:
+            raise HTTPException(422, detail=str(error)) from error
+
+    @app.get("/api/cases/{case_id}/brief", response_class=PlainTextResponse)
+    def brief(case_id: str):
+        case = store.get(case_id)
+        return PlainTextResponse(make_brief(case), headers={
+            "Content-Disposition": f'attachment; filename="careops-{case_id}-r{case["revision"]}.md"'
+        })
+
+    app.mount("/", StaticFiles(directory=Path(__file__).with_name("web"), html=True), name="web")
+    return app

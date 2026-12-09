@@ -1,0 +1,137 @@
+const byId = (id) => document.getElementById(id);
+const createForm = byId("create");
+const evidenceForm = byId("record");
+const defaults = {
+  referral: ["Reduce the referral backlog", "Patient Access"],
+  classification: ["Reduce manual document sorting", "Central Intake"],
+  discovery: ["Reduce scheduling handoffs", "Scheduling Operations"],
+  "": ["", ""],
+};
+const metricNames = {
+  volume: "Monthly cases", eligible: "Eligible share (%)", adoption: "Adoption (%)",
+  minutes: "Minutes saved", sample_reviewed: "Document sample reviewed",
+  integration_confirmed: "Integration confirmed", bottleneck: "Bottleneck",
+};
+let cases = [];
+let selected = null;
+
+async function api(path, body) {
+  const response = await fetch("/api/cases" + path, body === undefined ? {} : {
+    method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body),
+  });
+  const result = await response.json();
+  if (!response.ok) {
+    const detail = Array.isArray(result.detail)
+      ? result.detail.map((item) => item.loc.at(-1) + " · " + item.msg).join(" ")
+      : result.detail;
+    throw new Error(detail || "The assessment could not be loaded.");
+  }
+  return result;
+}
+
+async function action(operation, button) {
+  byId("error").hidden = true;
+  if (button) button.disabled = true;
+  try {
+    await operation();
+  } catch (error) {
+    byId("error").textContent = error.message;
+    byId("error").hidden = false;
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
+
+function element(tag, value, className) {
+  const node = document.createElement(tag);
+  if (value !== undefined) node.textContent = value;
+  if (className) node.className = className;
+  return node;
+}
+
+function render() {
+  byId("cases").replaceChildren(...cases.map((item) => {
+    const button = element("button", item.request);
+    if (item.id === selected) button.setAttribute("aria-current", "true");
+    button.addEventListener("click", () => { selected = item.id; render(); });
+    return button;
+  }));
+  const item = cases.find((entry) => entry.id === selected);
+  byId("empty").hidden = Boolean(item);
+  byId("active").hidden = !item;
+  if (!item) return;
+  const assessment = item.assessment;
+  byId("status").textContent = assessment.status;
+  byId("request").textContent = item.request;
+  byId("meta").textContent = item.owner + " · Revision " + item.revision;
+  byId("brief").href = "/api/cases/" + item.id + "/brief";
+  byId("recommendation").textContent = assessment.recommendation;
+  byId("question").textContent = assessment.next_question;
+  byId("gaps").replaceChildren(...assessment.gaps.slice(1).map((gap) => element("li", gap)));
+  const value = assessment.value;
+  byId("hours").replaceChildren(...(value ? Object.entries(value.monthly_hours).map(([label, hours]) => {
+    const card = element("div", undefined, "card");
+    card.append(element("span", label[0].toUpperCase() + label.slice(1)),
+      element("strong", hours.toLocaleString() + " h"));
+    return card;
+  }) : [element("p", "Add a baseline and assumptions to calculate staff capacity.")]));
+  byId("formula").textContent = value ? value.formula + ". Cash savings require separate evidence." : "";
+  byId("options").replaceChildren(...assessment.options.map((option) => {
+    const card = element("article", undefined, "card");
+    card.append(element("strong", option.name), element("p", option.fit + " · " + option.reason),
+      element("p", option.dependency));
+    return card;
+  }));
+  byId("evidence").replaceChildren(...Object.entries(assessment.sources).map(([key, source]) =>
+    element("li", metricNames[key] + " · " +
+      item.evidence.find((record) => record.id === source.id).data[key] + " · " +
+      source.source + (source.verified ? " (verified)" : " (unverified)"))
+  ));
+}
+
+function applyDefaults() {
+  const [request, owner] = defaults[createForm.elements.scenario.value];
+  createForm.elements.request.value = request;
+  createForm.elements.owner.value = owner;
+}
+
+createForm.elements.scenario.addEventListener("change", applyDefaults);
+createForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const payload = Object.fromEntries(new FormData(createForm));
+  payload.scenario ||= null;
+  action(async () => {
+    const item = await api("", payload);
+    cases.unshift(item);
+    selected = item.id;
+    byId("intake").open = false;
+    render();
+  }, event.submitter);
+});
+evidenceForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const caseId = selected;
+  const payload = {};
+  for (const [key, value] of new FormData(evidenceForm)) {
+    if (value === "" || key === "verified") continue;
+    payload[key] = value;
+    if (["sample_reviewed", "integration_confirmed"].includes(key)) payload[key] = value === "true";
+    if (key === "volume") payload[key] = Number(value);
+  }
+  payload.verified = evidenceForm.elements.verified.checked;
+  action(async () => {
+    const item = await api("/" + caseId + "/evidence", payload);
+    cases = cases.map((entry) => entry.id === item.id ? item : entry);
+    evidenceForm.reset();
+    byId("evidence-details").open = false;
+    render();
+  }, event.submitter);
+});
+
+applyDefaults();
+action(async () => {
+  cases = await api("");
+  selected = cases[0]?.id ?? null;
+  byId("intake").open = !selected;
+  render();
+});

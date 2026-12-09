@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>CareOps Compass</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <header><div class="brand">CareOps <strong>Compass</strong></div><span>Synthetic workspace</span></header>
+  <main>
+    <section class="intro">
+      <h1>The AI investment advisor<br>for health systems</h1>
+      <p>Assess automation opportunities, model their value, and prepare a decision brief.</p>
+    </section>
+    <div id="error" role="alert" hidden></div>
+    <div class="layout">
+      <aside>
+        <h2>Assessments</h2>
+        <nav id="cases" aria-label="Saved assessments"></nav>
+        <details id="intake" open>
+          <summary>New assessment</summary>
+          <form id="create">
+            <label>Scenario<select name="scenario">
+              <option value="referral">Referral intake</option>
+              <option value="classification">Document classification</option>
+              <option value="discovery">Scheduling discovery</option>
+              <option value="">Custom synthetic workflow</option>
+            </select></label>
+            <label>Request<input name="request" required maxlength="500"></label>
+            <label>Owner<input name="owner" required maxlength="500"></label>
+            <button type="submit">Create assessment</button>
+          </form>
+        </details>
+      </aside>
+      <section class="workspace" aria-label="Assessment workspace">
+        <p id="empty">Create or select an assessment to begin.</p>
+        <div id="active" hidden>
+          <div class="case-head">
+            <div><p class="eyebrow" id="status"></p><h2 id="request"></h2><p id="meta"></p></div>
+            <a id="brief">Download brief</a>
+          </div>
+          <div class="callout">
+            <h3 id="recommendation"></h3>
+            <p id="question"></p>
+            <ul id="gaps"></ul>
+          </div>
+          <section>
+            <h3>Monthly staff capacity</h3>
+            <div id="hours" class="metrics"></div>
+            <p id="formula"></p>
+          </section>
+          <section>
+            <h3>Intervention comparison</h3>
+            <div id="options" class="options"></div>
+          </section>
+          <section>
+            <h3>Evidence</h3>
+            <ul id="evidence" class="evidence"></ul>
+            <details id="evidence-details">
+              <summary>Record evidence</summary>
+              <form id="record">
+                <label>Source<input name="source" required maxlength="500"></label>
+                <label>Bottleneck<select name="bottleneck">
+                  <option value="">Select if applicable</option>
+                  <option>missing documents</option><option>document sorting</option><option>manual routing</option>
+                </select></label>
+                <div class="inputs">
+                  <label>Monthly cases<input name="volume" type="number" min="1" max="10000000"></label>
+                  <label>Eligible share (%)<input name="eligible" type="number" min="0" max="100" step="any"></label>
+                  <label>Adoption (%)<input name="adoption" type="number" min="0" max="100" step="any"></label>
+                  <label>Minutes saved<input name="minutes" type="number" min="0" max="1440" step="any"></label>
+                  <label>Integration confirmed<select name="integration_confirmed"><option value="">Select if applicable</option><option value="true">Yes</option><option value="false">No</option></select></label>
+                  <label>Document sample reviewed<select name="sample_reviewed"><option value="">Select if applicable</option><option value="true">Yes</option><option value="false">No</option></select></label>
+                </div>
+                <label class="checkbox"><input name="verified" type="checkbox"> Verified against source</label>
+                <button type="submit">Save evidence</button>
+              </form>
+            </details>
+          </section>
+        </div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>
