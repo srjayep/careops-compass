@@ -8,6 +8,10 @@ CareOps Compass is a synthetic-data assessment workspace and MCP agent for healt
 
 ![Illustrated referral use case showing incomplete referrals, three options, a one-clinic pilot, and a six-week review](docs/referral-use-case.png)
 
+Imagine your doctor sends you to a specialist. The specialist’s office needs your test results before it can book the appointment. If those results are missing, a staff member has to call your doctor’s office for them. When that happens to a lot of referrals, they pile up, and patients wait longer. **That pile is the referral backlog.**
+
+A hospital manager asks, **“Can AI help us clear this backlog?”** CareOps Compass helps the team figure out where the delay happens. In this example, the biggest delay comes from missing paperwork, so it recommends trying a form that prompts doctors’ offices to include everything the first time.
+
 - **Problem.** A regional health system asks whether AI could reduce its referral backlog. In this synthetic scenario, missing information causes the most rework.
 - **Assessment.** Compass asks for workflow evidence and compares a structured intake form, rules-based routing, and AI document classification. It recommends piloting the intake form because it addresses missing information at the source.
 - **Modeled value.** The estimate drops from 42 to 10.5 staff hours per month when IT narrows the pilot from 2,000 to 500 monthly referrals. The estimate represents potential staff capacity.
