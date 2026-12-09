@@ -1,10 +1,13 @@
 # Changelog
 
-## Document evidence retrieval
+## Search and verify pilot evidence
 
-- Added a synthetic referral document library, passage chunking, hybrid retrieval, reranking, and citation-grounded excerpts.
-- Added a search branch to the web agent and a retrieval tool for MCP hosts. Research leaves the case and any pending human review intact.
-- Added optional neural embeddings and tests for source citations, disagreement detection, abstention, and index reuse.
+[Commit `a3fd643`](https://github.com/srjayep/careops-compass/commit/a3fd64362ce57863eadb0e2e1899dafa367fc6f2)
+
+- Ask plain-language questions about pilot requirements, clinic capacity, and expected staff time savings. Compass returns relevant excerpts from synthetic policies and reports with the document and section cited.
+- See when sources disagree. In the referral demo, Compass surfaces both the network’s 3-minute estimate and the clinic’s 5-minute estimate so a reviewer can choose the figure that applies.
+- Research a question while an assessment is awaiting review. Search leaves the saved case and pending review intact, and a person decides what to record as evidence.
+- The library is available in the web app and through MCP. The demo runs offline, with optional neural search. All 16 tests passed, including citations, conflicting estimates, and searches with no supporting evidence. Neural search was tested with mocked responses.
 
 ## Assessment recovery and replanning
 

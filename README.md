@@ -8,6 +8,7 @@ CareOps Compass is a synthetic-data assessment workspace and MCP agent for healt
 
 ## What healthcare teams can do with Compass
 
+- **Find evidence for the business case.** Ask a question in plain language and see relevant excerpts from the demo’s referral policy, clinic capacity report, and time studies. Each excerpt identifies the document and section so reviewers can check it before using it.
 - **Compare options before committing to a pilot.** See how process changes, rules-based automation, and AI compare against the same operational problem, and see the potential staff capacity modeled from the available evidence.
 - **Keep the business case current as plans change.** If only one clinic can participate, Compass recalculates the estimate for that clinic and flags what IT needs to confirm before the team relies on the new numbers.
 - **Give reviewers control over disputed figures.** If two studies disagree, Compass shows both sources and pauses the estimate until someone verifies which figures apply. Staff also review and save any evidence Compass pulls from their notes.
@@ -66,6 +67,8 @@ The web agent uses a LangGraph graph with named nodes for readiness, extraction,
 4. Record a verified integration confirmation for the new clinic scope, then download the brief. The document classification scenario demonstrates an AI-assisted recommendation. Scheduling discovery demonstrates a request for more evidence.
 
 ### Search the synthetic evidence library
+
+Before proposing a pilot, use the library to check what the referral policy requires, how many referrals the clinic handles, and which time study supports the expected staff savings. When two studies give different figures, Compass shows both so the team can decide which applies to its clinic.
 
 In an assessment, enter a question in **Evidence note or question** and choose **Search evidence library**. Try **“Which study estimates minutes saved per adopted referral?”** Compass cites the network and clinic studies and flags their conflicting **3-minute** and **5-minute** estimates. Search results are separate from saved assessment evidence. A reviewer still chooses what to record.
 
