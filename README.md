@@ -2,6 +2,8 @@
 
 *The AI investment advisor for health systems*
 
+[Changelog](CHANGELOG.md)
+
 CareOps Compass is a synthetic-data assessment workspace and MCP agent for healthcare administrative automation. It gathers evidence, compares interventions, estimates monthly staff capacity, and exports a decision brief.
 
 ## Use case: Reduce specialty referral delays
