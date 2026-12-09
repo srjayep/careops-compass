@@ -1,7 +1,7 @@
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 from typing_extensions import Annotated
 
 Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
@@ -32,6 +32,7 @@ class Evidence(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
     source: Label
     verified: bool = False
+    resolve_conflicts: bool = False
     bottleneck: Bottleneck | None = None
     volume: int | None = Field(default=None, gt=0, le=10_000_000)
     eligible: Decimal | None = Field(default=None, ge=0, le=100)
@@ -39,6 +40,13 @@ class Evidence(BaseModel):
     minutes: Decimal | None = Field(default=None, ge=0, le=1440)
     sample_reviewed: bool | None = None
     integration_confirmed: bool | None = None
+
+
+    @model_validator(mode="after")
+    def require_verified_resolution(self):
+        if self.resolve_conflicts and not self.verified:
+            raise ValueError("Verify the evidence before resolving a conflict.")
+        return self
 
 
 def seed(scenario):
@@ -55,23 +63,49 @@ def seed(scenario):
     return []
 
 
-def assess(evidence):
-    current = {}
-    sources = {}
+def reconcile_evidence(evidence):
+    current, sources, conflicts = {}, {}, {}
+    scope_changed = False
     for record in evidence:
-        for key, value in record["data"].items():
-            if key not in {"source", "verified"} and value is not None:
-                current[key] = value
-                sources[key] = {"id": record["id"], "source": record["data"]["source"],
-                                "verified": record["data"]["verified"]}
-    gaps = []
+        data = record["data"]
+        if data.get("volume") is not None and "volume" in current and data["volume"] != current["volume"]:
+            scope_changed = True
+            current.pop("integration_confirmed", None)
+            sources.pop("integration_confirmed", None)
+        for key, value in data.items():
+            if key in {"source", "verified", "resolve_conflicts"} or value is None:
+                continue
+            source = {"id": record["id"], "source": data["source"], "verified": data["verified"]}
+            if key in {"bottleneck", "eligible", "adoption", "minutes"}:
+                previous = current.get(key)
+                differs = previous is not None and (
+                    previous != value if key == "bottleneck" else Decimal(str(previous)) != Decimal(str(value))
+                )
+                if data.get("resolve_conflicts") and data["verified"]:
+                    conflicts.pop(key, None)
+                elif differs or key in conflicts:
+                    if key not in conflicts:
+                        conflicts[key] = [{"value": previous, **sources[key]}]
+                    conflicts[key].append({"value": value, **source})
+                    continue
+            current[key] = value
+            sources[key] = source
+    return current, sources, conflicts, scope_changed
+
+
+def assess(evidence):
+    current, sources, conflicts, scope_changed = reconcile_evidence(evidence)
+    gaps = [
+        f"Resolve conflicting evidence for {METRICS.get(key, key).lower()}."
+        for key in conflicts
+    ]
     required = {"bottleneck": "Where does the most rework or delay occur?", **METRICS}
     for key, label in required.items():
         if key not in current:
             gaps.append(f"Collect evidence for {label.lower()}." if key != "bottleneck" else label)
         elif key in {"bottleneck", "volume"} and not sources[key]["verified"]:
             gaps.append(f"Ask the workflow owner to verify {label.lower()}.")
-    bottleneck = current.get("bottleneck")
+    bottleneck = current.get("bottleneck") if "bottleneck" not in conflicts else None
     if bottleneck == "document sorting" and (
         not current.get("sample_reviewed") or not sources["sample_reviewed"]["verified"]
     ):
@@ -79,7 +113,10 @@ def assess(evidence):
     if bottleneck and (
         not current.get("integration_confirmed") or not sources["integration_confirmed"]["verified"]
     ):
-        gaps.append("Confirm the pilot can run within the proposed systems and clinic scope.")
+        gaps.append(
+            "Reconfirm integration for the revised pilot scope." if scope_changed
+            else "Confirm the pilot can run within the proposed systems and clinic scope."
+        )
     options = [
         {"name": name[0].upper() + name[1:], "fit": "Targeted fit" if key == bottleneck else "Secondary option",
          "reason": f"Addresses {key}.",
@@ -91,7 +128,7 @@ def assess(evidence):
         for key, name in OPTIONS.items()
     ]
     value = None
-    if all(key in current for key in METRICS):
+    if all(key in current and key not in conflicts for key in METRICS):
         volume, eligible, adoption, minutes = (Decimal(str(current[key])) for key in METRICS)
         case_minutes = volume * eligible / 100 * minutes
         adoption_range = [max(Decimal(0), adoption - 15), adoption, min(Decimal(100), adoption + 15)]
@@ -104,11 +141,13 @@ def assess(evidence):
             },
             "adoption_percent": [float(share) for share in adoption_range],
             "cash_savings": None,
+            "provisional": bool(gaps),
         }
     ready = not gaps and value is not None and value["monthly_hours"]["base"] > 0
     if not gaps and not ready:
         gaps.append("Check whether the intervention can create measurable staff capacity.")
     return {"gaps": gaps, "options": options, "value": value, "sources": sources,
+            "conflicts": conflicts,
             "status": "Pilot candidate" if ready else "Evidence gathering",
             "recommendation": f"Pilot {OPTIONS[bottleneck]}." if ready else "Gather more evidence.",
             "next_question": gaps[0] if gaps else "Who will own the pilot and measure its results?"}

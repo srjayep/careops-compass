@@ -8,11 +8,15 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, RetryPolicy, interrupt
 
 from .agent import ModelUnavailable, RetryableModelError, TOOLS
+from .assessment_tools import AssessmentTools, ToolUnavailable
 from .brief import make_brief
 
 MODEL_RETRY = RetryPolicy(
     initial_interval=0.1, max_attempts=3, retry_on=RetryableModelError,
 )
+
+
+TOOL_RETRY = RetryPolicy(initial_interval=0.1, max_attempts=3, retry_on=ToolUnavailable)
 
 
 class AssessmentState(TypedDict):
@@ -27,9 +31,17 @@ def update_result(state, *, step=None, **changes):
     return {"result": {**result, **changes, "steps": steps}}
 
 
-def build_graph(agent, checkpointer):
+def build_graph(agent, checkpointer, tools):
     def check_readiness(state):
-        return update_result(state, step="check_readiness")
+        assessment = state["case"]["assessment"]
+        if assessment["conflicts"]:
+            objective = "Resolve conflicting evidence before recalculating value."
+        elif assessment["gaps"]:
+            objective = "Check the available evidence and identify the next missing input."
+        else:
+            objective = "Compare options and calculate value for the current pilot scope."
+        return update_result(state, step="check_readiness", objective=objective,
+                             conflicts=assessment["conflicts"])
 
     def extract_evidence(state):
         note = state["result"]["note"]
@@ -77,10 +89,10 @@ def build_graph(agent, checkpointer):
         return {"first_tool": tool, **update_result(state, model_roles={tool: "planner"})}
 
     def compare_options(state):
-        return update_result(state, step="compare_options", options=state["case"]["assessment"]["options"])
+        return update_result(state, step="compare_options", **tools.run("compare_options", state["case"]))
 
     def model_value(state):
-        return update_result(state, step="model_value", value=state["case"]["assessment"]["value"])
+        return update_result(state, step="model_value", **tools.run("model_value", state["case"]))
 
     def request_evidence(state):
         return update_result(state, status="awaiting_evidence",
@@ -105,15 +117,19 @@ def build_graph(agent, checkpointer):
     graph.add_node("extract_evidence", extract_evidence, retry_policy=MODEL_RETRY)
     graph.add_node("review_evidence", review_evidence)
     graph.add_node("plan", plan, retry_policy=MODEL_RETRY)
-    graph.add_node("compare_options", compare_options)
-    graph.add_node("model_value", model_value)
+    graph.add_node("compare_options", compare_options, retry_policy=TOOL_RETRY)
+    graph.add_node("model_value", model_value, retry_policy=TOOL_RETRY)
     graph.add_node("request_evidence", request_evidence)
     graph.add_node("generate_brief", generate_brief)
     graph.add_node("wait_for_human", wait_for_human)
     graph.add_edge(START, "check_readiness")
-    graph.add_conditional_edges("check_readiness",
-                                lambda s: "extract_evidence" if s["result"]["note"] else "plan",
-                                ["extract_evidence", "plan"])
+    def next_after_readiness(state):
+        if state["result"]["note"]:
+            return "extract_evidence"
+        return "request_evidence" if state["result"]["conflicts"] else "plan"
+
+    graph.add_conditional_edges("check_readiness", next_after_readiness,
+                                ["extract_evidence", "request_evidence", "plan"])
     graph.add_edge("extract_evidence", "review_evidence")
     graph.add_edge("review_evidence", "wait_for_human")
     graph.add_conditional_edges("plan", lambda s: s["first_tool"], ["compare_options", "model_value"])
@@ -128,8 +144,9 @@ def build_graph(agent, checkpointer):
 
 
 class AssessmentWorkflow:
-    def __init__(self, agent, checkpoint_path):
+    def __init__(self, agent, checkpoint_path, tools=None):
         self.agent = agent
+        self.tools = tools if tools is not None else AssessmentTools()
         self.checkpoint_path = checkpoint_path
         self.locks = [Lock() for _ in range(32)]
 
@@ -146,20 +163,29 @@ class AssessmentWorkflow:
         with self.locks[hash(thread_id) % len(self.locks)], SqliteSaver.from_conn_string(
             str(self.checkpoint_path)
         ) as saver:
-            graph = build_graph(self.agent, saver)
+            graph = build_graph(self.agent, saver, self.tools)
             checkpoint = graph.get_state(config)
             previous = checkpoint.values.get("result", {})
-            same_revision = previous.get("revision") == case["revision"]
-            same_input = same_revision and previous.get("note") == note
+            previous_revision = previous.get("revision")
+            if previous_revision is not None and previous_revision != case["revision"]:
+                initial["result"]["replanned_from_revision"] = previous_revision
+            same_assessment = (
+                previous_revision == case["revision"]
+                and checkpoint.values.get("case", {}).get("assessment") == case["assessment"]
+            )
+            same_input = same_assessment and previous.get("note") == note
             if checkpoint.interrupts:
-                if same_revision and (note is None or same_input):
+                if same_assessment and (note is None or same_input):
                     return previous
                 incoming = Command(resume=initial)
             else:
                 incoming = None if checkpoint.next and same_input else initial
             try:
                 return graph.invoke(incoming, config, durability="sync")["result"]
-            except ModelUnavailable as error:
+            except (ModelUnavailable, ToolUnavailable) as error:
                 # The checkpoint stays at the failing node so a rerun can retry that node.
-                saved = graph.get_state(config).values.get("result", initial["result"])
-                return {**saved, "status": "model_error", "message": str(error)}
+                pending = graph.get_state(config)
+                saved = pending.values.get("result", initial["result"])
+                status = "tool_error" if isinstance(error, ToolUnavailable) else "model_error"
+                return {**saved, "status": status, "message": str(error),
+                        "retry_from": pending.next[0] if pending.next else None}

@@ -37,7 +37,7 @@ def create_server(store):
     def check_readiness(case_id: str) -> dict[str, Any]:
         """Get the assessment status, missing evidence, sources and next question."""
         assessment = store.get(case_id)["assessment"]
-        return {key: assessment[key] for key in ("status", "gaps", "sources", "next_question")}
+        return {key: assessment[key] for key in ("status", "gaps", "sources", "next_question", "conflicts")}
 
     @server.tool()
     def compare_options(case_id: str) -> dict[str, Any]:

@@ -91,7 +91,7 @@ function render() {
       element("strong", hours.toLocaleString() + " h"));
     return card;
   }) : [element("p", "Add a baseline and assumptions to calculate staff capacity.")]));
-  byId("formula").textContent = value ? value.formula + ". Cash savings require separate evidence." : "";
+  byId("formula").textContent = value ? (value.provisional ? "Provisional estimate. " : "") + value.formula + ". Cash savings require separate evidence." : "";
   byId("options").replaceChildren(...assessment.options.map((option) => {
     const card = element("article", undefined, "card");
     card.append(element("strong", option.name), element("p", option.fit + " · " + option.reason),
@@ -103,6 +103,10 @@ function render() {
       item.evidence.find((record) => record.id === source.id).data[key] + " · " +
       source.source + (source.verified ? " (verified)" : " (unverified)"))
   ));
+  for (const [key, records] of Object.entries(assessment.conflicts || {})) {
+    const candidates = records.map((record) => record.value + " from " + record.source);
+    byId("evidence").append(element("li", "Conflict · " + metricNames[key] + " · " + candidates.join(" / ")));
+  }
 }
 
 function renderAgent(item) {
@@ -117,6 +121,11 @@ function renderAgent(item) {
     const model = {planner: "LLM planner", extractor: "small-model extractor"}[role];
     return stepNames[step] + (model ? " (" + model + ")" : "");
   }).join(" · ") || "";
+  const plan = [
+    run?.replanned_from_revision ? "Replanned after revision " + run.replanned_from_revision + "." : null,
+    run?.objective,
+  ].filter(Boolean);
+  byId("agent-plan").textContent = plan.join(" ");
   byId("review-proposal").hidden = running || !run?.proposal;
 }
 
@@ -183,12 +192,13 @@ evidenceForm.addEventListener("submit", (event) => {
   const caseId = selected;
   const payload = {};
   for (const [key, value] of new FormData(evidenceForm)) {
-    if (value === "" || key === "verified") continue;
+    if (value === "" || ["verified", "resolve_conflicts"].includes(key)) continue;
     payload[key] = value;
     if (["sample_reviewed", "integration_confirmed"].includes(key)) payload[key] = value === "true";
     if (key === "volume") payload[key] = Number(value);
   }
   payload.verified = evidenceForm.elements.verified.checked;
+  payload.resolve_conflicts = evidenceForm.elements.resolve_conflicts.checked;
   action(async () => {
     const item = await api("/" + caseId + "/evidence", payload);
     cases = cases.map((entry) => entry.id === item.id ? item : entry);

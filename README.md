@@ -54,7 +54,16 @@ The web agent uses a LangGraph graph with named nodes for readiness, extraction,
 1. Create a **Referral intake** assessment. The synthetic audit starts with 2,000 referrals per month, 60% eligibility, and 70% expected adoption.
 2. Enter **We found 3 minutes saved per referral** as the agent’s evidence note and select **Run agent**. Review the proposed evidence, add **Synthetic time study** as its source, and save. The estimate becomes **42 staff hours per month** at base adoption, with a range of **33–51** hours. The recommendation is to pilot a structured intake form.
 3. Add a verified **Synthetic single-clinic count** of **500 monthly cases**. The base estimate becomes **10.5 hours** and the brief advances to revision 3.
-4. Download the brief. The document classification scenario demonstrates an AI-assisted recommendation. Scheduling discovery demonstrates a request for more evidence.
+4. Record a verified integration confirmation for the new clinic scope, then download the brief. The document classification scenario demonstrates an AI-assisted recommendation. Scheduling discovery demonstrates a request for more evidence.
+
+### Try the recovery scenario
+
+1. Complete the referral case at **2,000 monthly referrals** and **3 minutes saved per adopted case**. Compass estimates **42 staff hours per month**.
+2. Record a verified late clinic count of **500 monthly referrals**. Compass invalidates the prior integration confirmation and marks the revised **10.5 hours** as provisional.
+3. Record a second time study reporting **5 minutes**. Compass shows both sources, withdraws the calculated estimate, and pauses before issuing a decision brief.
+4. Enter the applicable **5-minute** result and source, select **Verified against source** and **Use these verified values to resolve conflicts**, and confirm integration for the narrowed clinic scope. Compass resumes and estimates **17.5 staff hours per month**.
+
+The reliability tests inject a timeout and a stale, incomplete result into the value tool after comparison succeeds. The agent retries the failed step, preserves the completed comparison, and blocks decision-brief export if the step still fails. A rerun after recovery resumes from the failed step while the case revision is unchanged. The demo uses local calculation tools. Fault injection exercises the adapter contract without a live health-system integration.
 
 ## Use an MCP host
 

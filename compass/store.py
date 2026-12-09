@@ -52,7 +52,7 @@ class Store:
                    (uuid4().hex, case_id, evidence.model_dump_json(exclude_none=True)))
 
     def add(self, case_id, evidence: Evidence):
-        if not evidence.model_dump(exclude={"source", "verified"}, exclude_none=True):
+        if not evidence.model_dump(exclude={"source", "verified", "resolve_conflicts"}, exclude_none=True):
             raise ValueError("Include at least one evidence field.")
         with self.connection() as db:
             updated = db.execute("UPDATE cases SET revision=revision+1 WHERE id=?", (case_id,))

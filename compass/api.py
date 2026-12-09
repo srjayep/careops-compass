@@ -11,10 +11,10 @@ from .store import Store
 from .workflow import AssessmentWorkflow
 
 
-def create_app(store=None, agent=None):
+def create_app(store=None, agent=None, tools=None):
     store = store if store is not None else Store()
     agent = agent if agent is not None else Agent.from_environment()
-    workflow = AssessmentWorkflow(agent, store.path.with_suffix(".checkpoints.sqlite3"))
+    workflow = AssessmentWorkflow(agent, store.path.with_suffix(".checkpoints.sqlite3"), tools=tools)
     app = FastAPI(title="CareOps Compass")
 
     @app.exception_handler(KeyError)
@@ -58,6 +58,9 @@ def create_app(store=None, agent=None):
     @app.get("/api/cases/{case_id}/brief", response_class=PlainTextResponse)
     def brief(case_id: str):
         case = store.get(case_id)
+        run = store.latest_run(case_id)
+        if run and run["revision"] == case["revision"] and run["status"] == "tool_error":
+            raise HTTPException(409, detail="Retry the failed assessment step before exporting the brief.")
         return PlainTextResponse(make_brief(case), headers={
             "Content-Disposition": f'attachment; filename="careops-{case_id}-r{case["revision"]}.md"'
         })

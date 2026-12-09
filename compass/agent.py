@@ -115,7 +115,7 @@ class Agent:
         schema = Evidence.model_json_schema()
         schema["properties"] = {
             key: value for key, value in schema["properties"].items()
-            if key not in {"source", "verified"}
+            if key not in {"source", "verified", "resolve_conflicts"}
         }
         del schema["required"]
         context = {"note": note, "evidence_schema": schema}
@@ -129,9 +129,9 @@ class Agent:
         if not isinstance(fields, dict):
             return None
         data = {key: fields[key] for key in Evidence.model_fields
-                if key in fields and key not in {"source", "verified"}}
+                if key in fields and key not in {"source", "verified", "resolve_conflicts"}}
         try:
             evidence = Evidence(source="User review required", **data)
         except ValidationError:
             return None
-        return evidence.model_dump(mode="json", exclude={"source", "verified"}, exclude_none=True)
+        return evidence.model_dump(mode="json", exclude={"source", "verified", "resolve_conflicts"}, exclude_none=True)

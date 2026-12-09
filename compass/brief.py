@@ -10,7 +10,7 @@ def plain_markdown(value):
 def make_brief(case):
     assessment = case["assessment"]
     lines = [
-        "# CareOps Compass decision brief",
+        "# CareOps Compass " + ("assessment draft" if assessment["gaps"] else "decision brief"),
         "",
         f"Assessment {case['id']} · Revision {case['revision']}",
         "",
@@ -28,6 +28,8 @@ def make_brief(case):
     lines += ["", "## Value estimate", ""]
     value = assessment["value"]
     if value:
+        if value.get("provisional"):
+            lines += ["Provisional estimate pending the checks below.", ""]
         lines += [value["formula"], ""]
         for name, hours in value["monthly_hours"].items():
             lines.append(f"- {name.title()} scenario: {hours:g} staff hours per month")
@@ -43,6 +45,10 @@ def make_brief(case):
                      f"{plain_markdown(record['source'])} ({status}, {record['id']})")
     if not assessment["sources"]:
         lines.append("Evidence collection is pending.")
+    for key, records in assessment.get("conflicts", {}).items():
+        lines.append(f"- Conflicting {METRICS.get(key, key)}:")
+        for record in records:
+            lines.append(f"  - {plain_markdown(record['value'])} from {plain_markdown(record['source'])} ({record['id']})")
     lines += ["", "## Next steps", ""]
     lines.extend(f"- {gap}" for gap in assessment["gaps"])
     if not assessment["gaps"]:

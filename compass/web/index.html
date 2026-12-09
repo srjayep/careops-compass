@@ -46,6 +46,7 @@
             <p id="agent-mode"></p>
             <p id="agent-message" role="status"></p>
             <p id="agent-steps"></p>
+            <p id="agent-plan"></p>
             <form id="agent-form">
               <label>Evidence note<input name="message" maxlength="500" placeholder="Synthetic time study found 3 minutes saved"></label>
               <div class="agent-actions">
@@ -88,6 +89,7 @@
                   <label>Document sample reviewed<select name="sample_reviewed"><option value="">Select if applicable</option><option value="true">Yes</option><option value="false">No</option></select></label>
                 </div>
                 <label class="checkbox"><input name="verified" type="checkbox"> Verified against source</label>
+                <label class="checkbox"><input name="resolve_conflicts" type="checkbox"> Use these verified values to resolve conflicts</label>
                 <button type="submit">Save evidence</button>
               </form>
             </details>
