@@ -50,9 +50,12 @@ def test_model_can_choose_tool_order_but_cannot_escape_allowlist(tmp_path):
 
 def test_model_proposal_requires_human_confirmation(tmp_path):
     store = Store(tmp_path / "proposal.sqlite3")
-    agent = Agent(lambda _: {
-        "tool": "extract_evidence", "evidence": {"minutes": 3, "source": "invented", "verified": True},
-    })
+    def extract(context):
+        assert set(context) == {"note", "evidence_schema"}
+        assert "verified" not in context["evidence_schema"]["properties"]
+        return {"evidence": {"minutes": 3, "source": "invented", "verified": True}}
+
+    agent = Agent(planner=lambda _: {"tool": "compare_options"}, extractor=extract)
     client = TestClient(create_app(store, agent))
     case = client.post("/api/cases", json={
         "request": "Reduce rework", "owner": "Intake", "scenario": "referral",
@@ -60,4 +63,44 @@ def test_model_proposal_requires_human_confirmation(tmp_path):
     path = "/api/cases/" + case["id"]
     result = client.post(path + "/agent", json={"message": "The time study found 3 minutes saved."}).json()
     assert result["proposal"] == {"minutes": "3"}
+    assert result["model_roles"] == {"extract_evidence": "extractor"}
     assert client.get(path).json()["revision"] == 1
+    client.post(path + "/evidence", json={"source": "Synthetic audit", **result["proposal"]})
+    completed = client.post(path + "/agent", json={}).json()
+    assert completed["model_roles"] == {"compare_options": "planner"}
+    assert completed["value"]["monthly_hours"]["base"] == 42
+
+
+def test_configured_model_routing_uses_distinct_payloads(tmp_path, monkeypatch):
+    import io
+    import json
+
+    requests = []
+
+    def fake_response(request, timeout):
+        payload = json.loads(request.data)
+        requests.append(payload)
+        output = (
+            {"evidence": {"minutes": 3}}
+            if payload["model"] == "test-extractor" else {"tool": "compare_options"}
+        )
+        body = {"output": [{"content": [{"type": "output_text", "text": json.dumps(output)}]}]}
+        return io.BytesIO(json.dumps(body).encode())
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setenv("CAREOPS_MODEL", "test-planner")
+    monkeypatch.setenv("CAREOPS_SLM_MODEL", "test-extractor")
+    monkeypatch.setattr("compass.agent.urlopen", fake_response)
+    client = TestClient(create_app(Store(tmp_path / "routing.sqlite3")))
+    case = client.post("/api/cases", json={
+        "request": "Reduce the referral backlog", "owner": "Intake", "scenario": "referral",
+    }).json()
+    path = "/api/cases/" + case["id"]
+    proposal = client.post(path + "/agent", json={"message": "3 minutes saved"}).json()
+    client.post(path + "/evidence", json={"source": "Synthetic study", **proposal["proposal"]})
+    result = client.post(path + "/agent", json={}).json()
+
+    assert [payload["model"] for payload in requests] == ["test-extractor", "test-planner"]
+    assert set(json.loads(requests[0]["input"])) == {"note", "evidence_schema"}
+    assert "latest_note" not in json.loads(requests[1]["input"])
+    assert result["status"] == "brief_ready"

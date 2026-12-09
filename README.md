@@ -30,7 +30,14 @@ Open http://127.0.0.1:3000. The web app runs its own assessment agent. It checks
 
 ### Run the agent
 
-The default synthetic mode runs locally without credentials. Set `OPENAI_API_KEY` in the server environment to enable model-assisted planning and natural-language evidence extraction. Optionally set `CAREOPS_MODEL` to a Responses API model supporting JSON output. The default is `gpt-4.1-mini`. This mode sends the synthetic case context and submitted note to OpenAI.
+The default synthetic mode runs locally without credentials. To enable the two-model agent, set `OPENAI_API_KEY` in the server environment before starting Uvicorn.
+
+| Role | Default model | Configuration |
+|---|---|---|
+| LLM planner | `gpt-4.1` | `CAREOPS_MODEL` |
+| Small-model evidence extractor | `gpt-4.1-nano` | `CAREOPS_SLM_MODEL` |
+
+The planner selects the next eligible assessment tool. The extractor receives only the synthetic evidence note and field schema and proposes fields for review. The browser records which model role was used for each applicable step. Both models use the OpenAI Responses API and require JSON output. Use synthetic data only in this demo.
 
 The agent can select only eligible assessment tools. Calculations and recommendations come from the assessment service. Evidence extracted from a note is a proposal. The user reviews the fields, adds a source, and saves the evidence before the agent resumes on the new revision.
 

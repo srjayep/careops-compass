@@ -112,7 +112,11 @@ function renderAgent(item) {
   agentForm.querySelector("button[type=submit]").disabled = running;
   byId("agent-mode").textContent = run ? (run.mode === "model" ? "Model-assisted" : "Synthetic demo mode") : "";
   byId("agent-message").textContent = running ? "Assessing the case…" : run?.message || "";
-  byId("agent-steps").textContent = run?.steps.map((step) => stepNames[step]).join(" · ") || "";
+  byId("agent-steps").textContent = run?.steps.map((step) => {
+    const role = run.model_roles?.[step];
+    const model = {planner: "LLM planner", extractor: "small-model extractor"}[role];
+    return stepNames[step] + (model ? " (" + model + ")" : "");
+  }).join(" · ") || "";
   byId("review-proposal").hidden = running || !run?.proposal;
 }
 
