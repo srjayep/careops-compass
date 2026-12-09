@@ -4,6 +4,15 @@
 
 CareOps Compass is a synthetic-data assessment workspace and MCP agent for healthcare administrative automation. It gathers evidence, compares interventions, estimates monthly staff capacity, and exports a decision brief.
 
+## Use case: Reduce specialty referral delays
+
+![Illustrated referral use case showing incomplete referrals, three options, a one-clinic pilot, and a six-week review](docs/referral-use-case.png)
+
+- **Problem.** A regional health system asks whether AI could reduce its referral backlog. In this synthetic scenario, missing information causes the most rework.
+- **Assessment.** Compass asks for workflow evidence and compares a structured intake form, rules-based routing, and AI document classification. It recommends piloting the intake form because it addresses missing information at the source.
+- **Modeled value.** The estimate drops from 42 to 10.5 staff hours per month when IT narrows the pilot from 2,000 to 500 monthly referrals. The estimate represents potential staff capacity.
+- **Pilot decision.** Patient Access runs a six-week pilot and compares referral completeness, follow-up time, scheduling readiness, and exceptions with the baseline before leadership decides whether to expand.
+
 ## Run the workspace
 
 ```sh
