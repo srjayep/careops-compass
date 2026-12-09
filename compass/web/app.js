@@ -1,6 +1,14 @@
 const byId = (id) => document.getElementById(id);
 const createForm = byId("create");
 const evidenceForm = byId("record");
+const agentForm = byId("agent-form");
+const agentRuns = new Map();
+const runningAgents = new Set();
+const stepNames = {
+  check_readiness: "Checked readiness", extract_evidence: "Read evidence note",
+  compare_options: "Compared options", model_value: "Evaluated capacity",
+  generate_brief: "Generated brief",
+};
 const defaults = {
   referral: ["Reduce the referral backlog", "Patient Access"],
   classification: ["Reduce manual document sorting", "Central Intake"],
@@ -53,13 +61,21 @@ function render() {
   byId("cases").replaceChildren(...cases.map((item) => {
     const button = element("button", item.request);
     if (item.id === selected) button.setAttribute("aria-current", "true");
-    button.addEventListener("click", () => { selected = item.id; render(); });
+    button.addEventListener("click", () => action(async () => {
+      selected = item.id;
+      agentForm.reset();
+      evidenceForm.reset();
+      byId("evidence-details").open = false;
+      render();
+      await loadAgent(item.id);
+    }));
     return button;
   }));
   const item = cases.find((entry) => entry.id === selected);
   byId("empty").hidden = Boolean(item);
   byId("active").hidden = !item;
   if (!item) return;
+  renderAgent(item);
   const assessment = item.assessment;
   byId("status").textContent = assessment.status;
   byId("request").textContent = item.request;
@@ -89,6 +105,53 @@ function render() {
   ));
 }
 
+function renderAgent(item) {
+  const saved = agentRuns.get(item.id);
+  const run = saved?.revision === item.revision ? saved : null;
+  const running = runningAgents.has(item.id);
+  agentForm.querySelector("button[type=submit]").disabled = running;
+  byId("agent-mode").textContent = run ? (run.mode === "model" ? "Model-assisted" : "Synthetic demo mode") : "";
+  byId("agent-message").textContent = running ? "Assessing the case…" : run?.message || "";
+  byId("agent-steps").textContent = run?.steps.map((step) => stepNames[step]).join(" · ") || "";
+  byId("review-proposal").hidden = running || !run?.proposal;
+}
+
+async function loadAgent(caseId) {
+  const run = await api("/" + caseId + "/agent");
+  if (!runningAgents.has(caseId) && run) agentRuns.set(caseId, run);
+  render();
+}
+
+async function runAgent(caseId, message = null) {
+  if (runningAgents.has(caseId)) return;
+  runningAgents.add(caseId);
+  render();
+  try {
+    const run = await api("/" + caseId + "/agent", {message});
+    agentRuns.set(caseId, run);
+  } finally {
+    runningAgents.delete(caseId);
+    render();
+  }
+}
+
+agentForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const note = agentForm.elements.message.value.trim();
+  action(() => runAgent(selected, note || null));
+});
+
+byId("review-proposal").addEventListener("click", () => {
+  const proposal = agentRuns.get(selected)?.proposal;
+  if (!proposal) return;
+  evidenceForm.reset();
+  for (const [field, value] of Object.entries(proposal)) {
+    evidenceForm.elements.namedItem(field).value = String(value);
+  }
+  byId("evidence-details").open = true;
+  evidenceForm.elements.source.focus();
+});
+
 function applyDefaults() {
   const [request, owner] = defaults[createForm.elements.scenario.value];
   createForm.elements.request.value = request;
@@ -105,7 +168,10 @@ createForm.addEventListener("submit", (event) => {
     cases.unshift(item);
     selected = item.id;
     byId("intake").open = false;
-    render();
+    agentForm.reset();
+    evidenceForm.reset();
+    byId("evidence-details").open = false;
+    await runAgent(item.id);
   }, event.submitter);
 });
 evidenceForm.addEventListener("submit", (event) => {
@@ -122,9 +188,12 @@ evidenceForm.addEventListener("submit", (event) => {
   action(async () => {
     const item = await api("/" + caseId + "/evidence", payload);
     cases = cases.map((entry) => entry.id === item.id ? item : entry);
-    evidenceForm.reset();
-    byId("evidence-details").open = false;
-    render();
+    if (selected === caseId) {
+      evidenceForm.reset();
+      agentForm.reset();
+      byId("evidence-details").open = false;
+    }
+    await runAgent(caseId);
   }, event.submitter);
 });
 
@@ -134,4 +203,5 @@ action(async () => {
   selected = cases[0]?.id ?? null;
   byId("intake").open = !selected;
   render();
+  if (selected) await loadAgent(selected);
 });

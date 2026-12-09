@@ -47,3 +47,8 @@ a { color:var(--accent); font-weight:650; }
 .evidence { padding-left:1.2rem; overflow-wrap:anywhere; }
 #error { color:#8c201a; padding:.75rem; background:#ffebe7; margin-bottom:1rem; border-radius:.5rem; }
 @media(max-width:700px) { .layout { grid-template-columns:1fr; } }
+.agent { margin-top: 1rem; }
+.agent-actions { display: flex; gap: .65rem; flex-wrap: wrap; }
+#agent-mode, #agent-steps { color: var(--muted); font-size: .85rem; }
+#agent-mode:empty, #agent-message:empty, #agent-steps:empty { display: none; }
+#review-proposal { background: #e4f2ea; color: #18443d; }

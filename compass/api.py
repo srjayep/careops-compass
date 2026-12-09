@@ -4,13 +4,15 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
+from .agent import Agent, AgentInput
 from .brief import make_brief
 from .domain import Evidence, Intake
 from .store import Store
 
 
-def create_app(store=None):
+def create_app(store=None, agent=None):
     store = store if store is not None else Store()
+    agent = agent if agent is not None else Agent.from_environment()
     app = FastAPI(title="CareOps Compass")
 
     @app.exception_handler(KeyError)
@@ -39,6 +41,17 @@ def create_app(store=None):
             return store.add(case_id, evidence)
         except ValueError as error:
             raise HTTPException(422, detail=str(error)) from error
+
+    @app.get("/api/cases/{case_id}/agent")
+    def get_agent_run(case_id: str):
+        return store.latest_run(case_id)
+
+    @app.post("/api/cases/{case_id}/agent")
+    def run_agent(case_id: str, turn: AgentInput):
+        result = agent.run(store.get(case_id), turn.message)
+        if not store.save_run(case_id, result):
+            raise HTTPException(409, detail="Evidence changed during this run. Run the agent again.")
+        return result
 
     @app.get("/api/cases/{case_id}/brief", response_class=PlainTextResponse)
     def brief(case_id: str):

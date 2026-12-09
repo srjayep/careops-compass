@@ -41,6 +41,19 @@
             <div><p class="eyebrow" id="status"></p><h2 id="request"></h2><p id="meta"></p></div>
             <a id="brief">Download brief</a>
           </div>
+          <section class="agent" aria-label="Assessment agent">
+            <h3>Assessment agent</h3>
+            <p id="agent-mode"></p>
+            <p id="agent-message" role="status"></p>
+            <p id="agent-steps"></p>
+            <form id="agent-form">
+              <label>Evidence note<input name="message" maxlength="500" placeholder="Synthetic time study found 3 minutes saved"></label>
+              <div class="agent-actions">
+                <button type="submit">Run agent</button>
+                <button type="button" id="review-proposal" hidden>Review proposed evidence</button>
+              </div>
+            </form>
+          </section>
           <div class="callout">
             <h3 id="recommendation"></h3>
             <p id="question"></p>

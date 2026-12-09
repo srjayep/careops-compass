@@ -13,12 +13,18 @@ pip install '.[test]'
 uvicorn compass.api:create_app --factory --port 3000
 ```
 
-Open http://127.0.0.1:3000. The web app uses guided intake and a deterministic assessment engine. An MCP-compatible model host supplies conversational AI through the same engine.
+Open http://127.0.0.1:3000. The web app runs its own assessment agent. It checks readiness, compares options, models staff capacity, and either asks for evidence or prepares a decision brief. Each completed turn is saved against the case revision. An MCP-compatible host can also use the same assessment engine.
+
+### Run the agent
+
+The default synthetic mode runs locally without credentials. Set `OPENAI_API_KEY` in the server environment to enable model-assisted planning and natural-language evidence extraction. Optionally set `CAREOPS_MODEL` to a Responses API model supporting JSON output. The default is `gpt-4.1-mini`. This mode sends the synthetic case context and submitted note to OpenAI.
+
+The agent can select only eligible assessment tools. Calculations and recommendations come from the assessment service. Evidence extracted from a note is a proposal. The user reviews the fields, adds a source, and saves the evidence before the agent resumes on the new revision.
 
 ### Walk through the referral case
 
 1. Create a **Referral intake** assessment. The synthetic audit starts with 2,000 referrals per month, 60% eligibility, and 70% expected adoption.
-2. Add evidence from a **Synthetic time study** with **3 minutes saved**. The estimate becomes **42 staff hours per month** at base adoption, with a range of **33–51** hours. The recommendation is to pilot a structured intake form.
+2. Enter **We found 3 minutes saved per referral** as the agent’s evidence note and select **Run agent**. Review the proposed evidence, add **Synthetic time study** as its source, and save. The estimate becomes **42 staff hours per month** at base adoption, with a range of **33–51** hours. The recommendation is to pilot a structured intake form.
 3. Add a verified **Synthetic single-clinic count** of **500 monthly cases**. The base estimate becomes **10.5 hours** and the brief advances to revision 3.
 4. Download the brief. The document classification scenario demonstrates an AI-assisted recommendation. Scheduling discovery demonstrates a request for more evidence.
 

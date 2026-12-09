@@ -16,6 +16,11 @@ class Store:
                 CREATE TABLE IF NOT EXISTS cases (
                     id TEXT PRIMARY KEY, request TEXT, owner TEXT, scenario TEXT, revision INTEGER DEFAULT 1
                 );
+                CREATE TABLE IF NOT EXISTS agent_runs (
+                    sequence INTEGER PRIMARY KEY, case_id TEXT REFERENCES cases(id),
+                    revision INTEGER NOT NULL, result TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS agent_runs_case ON agent_runs(case_id, sequence);
                 CREATE TABLE IF NOT EXISTS evidence (
                     sequence INTEGER PRIMARY KEY, id TEXT UNIQUE, case_id TEXT REFERENCES cases(id), data TEXT
                 );
@@ -55,6 +60,29 @@ class Store:
                 raise KeyError(case_id)
             self._insert(db, case_id, evidence)
             return self._get(db, case_id)
+
+    def save_run(self, case_id, result):
+        with self.connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            case = db.execute("SELECT revision FROM cases WHERE id=?", (case_id,)).fetchone()
+            if case is None:
+                raise KeyError(case_id)
+            if case["revision"] != result["revision"]:
+                return False
+            db.execute("INSERT INTO agent_runs (case_id, revision, result) VALUES (?, ?, ?)",
+                       (case_id, result["revision"], json.dumps(result)))
+            return True
+
+    def latest_run(self, case_id):
+        with self.connection() as db:
+            case = db.execute("SELECT revision FROM cases WHERE id=?", (case_id,)).fetchone()
+            if case is None:
+                raise KeyError(case_id)
+            row = db.execute(
+                "SELECT result FROM agent_runs WHERE case_id=? AND revision=? ORDER BY sequence DESC LIMIT 1",
+                (case_id, case["revision"]),
+            ).fetchone()
+            return json.loads(row["result"]) if row else None
 
     def list(self):
         with self.connection() as db:
