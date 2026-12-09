@@ -3,7 +3,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 CAREOPS_DB=/data/careops.sqlite
 WORKDIR /app
 COPY pyproject.toml ./
 COPY compass ./compass
-RUN pip install --no-cache-dir . && mkdir /data && chown 10001:10001 /data
+RUN --mount=type=secret,id=pip_ca \
+    if [ -f /run/secrets/pip_ca ]; then export PIP_CERT=/run/secrets/pip_ca; fi \
+    && pip install --no-cache-dir . \
+    && mkdir /data \
+    && chown 10001:10001 /data
 USER 10001:10001
 EXPOSE 3000
 VOLUME ["/data"]
