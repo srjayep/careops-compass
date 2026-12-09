@@ -1,0 +1,165 @@
+"""Durable orchestration for the assessment agent."""
+
+from threading import Lock
+from typing import Any, TypedDict
+
+from langgraph.checkpoint.sqlite import SqliteSaver
+from langgraph.graph import END, START, StateGraph
+from langgraph.types import Command, RetryPolicy, interrupt
+
+from .agent import ModelUnavailable, RetryableModelError, TOOLS
+from .brief import make_brief
+
+MODEL_RETRY = RetryPolicy(
+    initial_interval=0.1, max_attempts=3, retry_on=RetryableModelError,
+)
+
+
+class AssessmentState(TypedDict):
+    case: dict[str, Any]
+    result: dict[str, Any]
+    first_tool: str
+
+
+def update_result(state, *, step=None, **changes):
+    result = state["result"]
+    steps = [*result["steps"], step] if step else result["steps"]
+    return {"result": {**result, **changes, "steps": steps}}
+
+
+def build_graph(agent, checkpointer):
+    def check_readiness(state):
+        return update_result(state, step="check_readiness")
+
+    def extract_evidence(state):
+        note = state["result"]["note"]
+        fields = agent.extract_fields(note)
+        proposal = agent.validate_proposal(fields)
+        # A valid empty object means the note contained no supported facts.
+        if agent.extractor and fields != {} and not proposal:
+            fields = agent.extract_fields(note, feedback=(
+                "The prior evidence object failed validation. Return supported fields with valid "
+                "types and ranges, or an empty evidence object if the note is unclear."
+            ))
+            proposal = agent.validate_proposal(fields)
+        roles = {"extract_evidence": "extractor"} if agent.extractor else {}
+        return update_result(state, step="extract_evidence", proposal=proposal, model_roles=roles)
+
+    def review_evidence(state):
+        if state["result"]["proposal"]:
+            status = "review_evidence"
+            message = "Review the proposed evidence, add its source, and save it to continue."
+        else:
+            status = "awaiting_evidence"
+            message = "I couldn’t identify a specific measurement. " + state["case"]["assessment"]["next_question"]
+        return update_result(state, status=status, message=message)
+
+    def plan(state):
+        if not agent.planner:
+            return {"first_tool": "compare_options"}
+        permitted = {name: TOOLS[name] for name in ("compare_options", "model_value")}
+        context = {
+            "allowed": permitted,
+            "request": state["case"]["request"],
+            "assessment": state["case"]["assessment"],
+            "steps": state["result"]["steps"],
+        }
+        decision = agent.planner(context)
+        tool = decision.get("tool")
+        if tool not in tuple(permitted):
+            decision = agent.planner({
+                **context,
+                "validation_feedback": "The previous tool was unavailable. Choose an exact allowed tool name.",
+            })
+            tool = decision.get("tool")
+        if tool not in tuple(permitted):
+            raise ModelUnavailable("The model requested a step outside the assessment workflow.")
+        return {"first_tool": tool, **update_result(state, model_roles={tool: "planner"})}
+
+    def compare_options(state):
+        return update_result(state, step="compare_options", options=state["case"]["assessment"]["options"])
+
+    def model_value(state):
+        return update_result(state, step="model_value", value=state["case"]["assessment"]["value"])
+
+    def request_evidence(state):
+        return update_result(state, status="awaiting_evidence",
+                             message=state["case"]["assessment"]["next_question"])
+
+    def generate_brief(state):
+        return update_result(state, step="generate_brief", status="brief_ready",
+                             brief=make_brief(state["case"]),
+                             message=state["case"]["assessment"]["recommendation"])
+
+    def next_after_analysis(state, remaining_tool):
+        if remaining_tool not in state["result"]["steps"]:
+            return remaining_tool
+        return "request_evidence" if state["case"]["assessment"]["gaps"] else "generate_brief"
+
+    def wait_for_human(state):
+        result = state["result"]
+        return interrupt({"status": result["status"], "message": result["message"]})
+
+    graph = StateGraph(AssessmentState)
+    graph.add_node("check_readiness", check_readiness)
+    graph.add_node("extract_evidence", extract_evidence, retry_policy=MODEL_RETRY)
+    graph.add_node("review_evidence", review_evidence)
+    graph.add_node("plan", plan, retry_policy=MODEL_RETRY)
+    graph.add_node("compare_options", compare_options)
+    graph.add_node("model_value", model_value)
+    graph.add_node("request_evidence", request_evidence)
+    graph.add_node("generate_brief", generate_brief)
+    graph.add_node("wait_for_human", wait_for_human)
+    graph.add_edge(START, "check_readiness")
+    graph.add_conditional_edges("check_readiness",
+                                lambda s: "extract_evidence" if s["result"]["note"] else "plan",
+                                ["extract_evidence", "plan"])
+    graph.add_edge("extract_evidence", "review_evidence")
+    graph.add_edge("review_evidence", "wait_for_human")
+    graph.add_conditional_edges("plan", lambda s: s["first_tool"], ["compare_options", "model_value"])
+    graph.add_conditional_edges("compare_options", lambda s: next_after_analysis(s, "model_value"),
+                                ["model_value", "request_evidence", "generate_brief"])
+    graph.add_conditional_edges("model_value", lambda s: next_after_analysis(s, "compare_options"),
+                                ["compare_options", "request_evidence", "generate_brief"])
+    graph.add_edge("request_evidence", "wait_for_human")
+    graph.add_edge("generate_brief", END)
+    graph.add_edge("wait_for_human", "check_readiness")
+    return graph.compile(checkpointer=checkpointer)
+
+
+class AssessmentWorkflow:
+    def __init__(self, agent, checkpoint_path):
+        self.agent = agent
+        self.checkpoint_path = checkpoint_path
+        self.locks = [Lock() for _ in range(32)]
+
+    def run(self, case, note=None):
+        thread_id = case["id"]
+        config = {"configurable": {"thread_id": thread_id}}
+        initial = {
+            "case": case, "first_tool": "",
+            "result": {
+                "revision": case["revision"], "mode": "model" if self.agent.planner or self.agent.extractor else "demo",
+                "steps": [], "model_roles": {}, "proposal": None, "brief": None, "note": note,
+            },
+        }
+        with self.locks[hash(thread_id) % len(self.locks)], SqliteSaver.from_conn_string(
+            str(self.checkpoint_path)
+        ) as saver:
+            graph = build_graph(self.agent, saver)
+            checkpoint = graph.get_state(config)
+            previous = checkpoint.values.get("result", {})
+            same_revision = previous.get("revision") == case["revision"]
+            same_input = same_revision and previous.get("note") == note
+            if checkpoint.interrupts:
+                if same_revision and (note is None or same_input):
+                    return previous
+                incoming = Command(resume=initial)
+            else:
+                incoming = None if checkpoint.next and same_input else initial
+            try:
+                return graph.invoke(incoming, config, durability="sync")["result"]
+            except ModelUnavailable as error:
+                # The checkpoint stays at the failing node so a rerun can retry that node.
+                saved = graph.get_state(config).values.get("result", initial["result"])
+                return {**saved, "status": "model_error", "message": str(error)}

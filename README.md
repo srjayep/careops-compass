@@ -41,6 +41,14 @@ The planner selects the next eligible assessment tool. The extractor receives on
 
 The agent can select only eligible assessment tools. Calculations and recommendations come from the assessment service. Evidence extracted from a note is a proposal. The user reviews the fields, adds a source, and saves the evidence before the agent resumes on the new revision.
 
+### Stateful agent workflow
+
+The web agent uses a LangGraph graph with named nodes for readiness, extraction, planning, comparison, value modeling, brief generation, and human review.
+
+- **Checkpoints and resumption.** LangGraph writes a SQLite checkpoint after each completed step. The checkpoint database sits beside `CAREOPS_DB` with a `.checkpoints.sqlite3` suffix. Keep both files on the same persistent volume. A case paused for evidence can resume after an app restart.
+- **Branching and review.** The graph pauses when it needs evidence or when a proposal needs human confirmation. Saving evidence advances the case revision. The next agent turn evaluates that new revision and prepares a brief if the case is ready.
+- **Retries and repair.** Transient model requests get up to three attempts with backoff. Invalid tool selections or evidence fields get one validation-feedback pass per attempt. When a model step still fails, rerunning the same turn can resume from that checkpoint. Only a human can save proposed evidence.
+
 ### Walk through the referral case
 
 1. Create a **Referral intake** assessment. The synthetic audit starts with 2,000 referrals per month, 60% eligibility, and 70% expected adoption.

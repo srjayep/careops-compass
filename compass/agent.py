@@ -3,7 +3,7 @@
 import json
 import os
 import re
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from pydantic import BaseModel, ValidationError
@@ -25,6 +25,10 @@ class AgentInput(BaseModel):
 
 
 class ModelUnavailable(Exception):
+    pass
+
+
+class RetryableModelError(ModelUnavailable):
     pass
 
 
@@ -64,7 +68,13 @@ class OpenAIPlanner:
                         decision = json.loads(content["text"])
                         if isinstance(decision, dict):
                             return decision
-        except (URLError, TimeoutError, ValueError, KeyError, TypeError) as error:
+        except HTTPError as error:
+            if error.code in {408, 429, 500, 502, 503, 504}:
+                raise RetryableModelError("The model service is temporarily unavailable.") from error
+            raise ModelUnavailable("The model service rejected the request.") from error
+        except (URLError, TimeoutError) as error:
+            raise RetryableModelError("The model service is temporarily unavailable.") from error
+        except (ValueError, KeyError, TypeError) as error:
             raise ModelUnavailable("The model could not complete this step.") from error
         raise ModelUnavailable("The model returned no usable decision.")
 
@@ -99,65 +109,7 @@ class Agent:
             extractor=OpenAIPlanner(key, os.getenv("CAREOPS_SLM_MODEL", "gpt-4.1-nano"), extraction=True),
         )
 
-    def run(self, case, note=None):
-        assessment = case["assessment"]
-        remaining = ["check_readiness"]
-        if note:
-            remaining.append("extract_evidence")
-        remaining += ["compare_options", "model_value", "generate_brief"]
-        result = {
-            "revision": case["revision"], "mode": "model" if self.planner else "demo",
-            "steps": [], "model_roles": {}, "proposal": None, "brief": None, "note": note,
-        }
-        # Only allow tools whose prerequisites are met. Each tool can run once.
-        while remaining:
-            allowed = remaining[:1]
-            if remaining[:2] == ["compare_options", "model_value"]:
-                allowed = remaining[:2]
-            if allowed == ["generate_brief"] and assessment["gaps"]:
-                return {**result, "status": "awaiting_evidence", "message": assessment["next_question"]}
-            decision = {"tool": allowed[0]}
-            if self.planner and len(allowed) > 1:
-                try:
-                    decision = self.planner({
-                        "allowed": {name: TOOLS[name] for name in allowed},
-                        "request": case["request"],
-                        "assessment": assessment,
-                        "steps": result["steps"],
-                    })
-                except ModelUnavailable as error:
-                    return {**result, "status": "model_error", "message": str(error)}
-                if decision.get("tool") not in allowed:
-                    return {**result, "status": "model_error",
-                            "message": "The model requested a step outside the assessment workflow."}
-            tool = decision["tool"]
-            remaining.remove(tool)
-            result["steps"].append(tool)
-            if len(allowed) > 1 and self.planner:
-                result["model_roles"][tool] = "planner"
-            if tool == "extract_evidence":
-                try:
-                    fields = self.extract_fields(note)
-                except ModelUnavailable as error:
-                    return {**result, "status": "model_error", "message": str(error)}
-                if self.extractor:
-                    result["model_roles"][tool] = "extractor"
-                proposal = self.validate_proposal(fields)
-                if proposal:
-                    return {**result, "proposal": proposal, "status": "review_evidence",
-                            "message": "Review the proposed evidence, add its source, and save it to continue."}
-                return {**result, "status": "awaiting_evidence",
-                        "message": "I couldn’t identify a specific measurement. " + assessment["next_question"]}
-            if tool == "compare_options":
-                result["options"] = assessment["options"]
-            if tool == "model_value":
-                result["value"] = assessment["value"]
-            if tool == "generate_brief":
-                return {**result, "status": "brief_ready", "brief": make_brief(case),
-                        "message": assessment["recommendation"]}
-        raise RuntimeError("Assessment workflow has no terminal step.")
-
-    def extract_fields(self, note):
+    def extract_fields(self, note, feedback=None):
         if not self.extractor:
             return demo_proposal(note)
         schema = Evidence.model_json_schema()
@@ -166,7 +118,10 @@ class Agent:
             if key not in {"source", "verified"}
         }
         del schema["required"]
-        result = self.extractor({"note": note, "evidence_schema": schema})
+        context = {"note": note, "evidence_schema": schema}
+        if feedback:
+            context["validation_feedback"] = feedback
+        result = self.extractor(context)
         return result.get("evidence")
 
     @staticmethod

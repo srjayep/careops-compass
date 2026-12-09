@@ -8,11 +8,13 @@ from .agent import Agent, AgentInput
 from .brief import make_brief
 from .domain import Evidence, Intake
 from .store import Store
+from .workflow import AssessmentWorkflow
 
 
 def create_app(store=None, agent=None):
     store = store if store is not None else Store()
     agent = agent if agent is not None else Agent.from_environment()
+    workflow = AssessmentWorkflow(agent, store.path.with_suffix(".checkpoints.sqlite3"))
     app = FastAPI(title="CareOps Compass")
 
     @app.exception_handler(KeyError)
@@ -48,7 +50,7 @@ def create_app(store=None, agent=None):
 
     @app.post("/api/cases/{case_id}/agent")
     def run_agent(case_id: str, turn: AgentInput):
-        result = agent.run(store.get(case_id), turn.message)
+        result = workflow.run(store.get(case_id), turn.message)
         if not store.save_run(case_id, result):
             raise HTTPException(409, detail="Evidence changed during this run. Run the agent again.")
         return result
