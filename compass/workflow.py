@@ -31,7 +31,7 @@ def update_result(state, *, step=None, **changes):
     return {"result": {**result, **changes, "steps": steps}}
 
 
-def build_graph(agent, checkpointer, tools):
+def build_graph(agent, checkpointer, tools, library):
     def check_readiness(state):
         assessment = state["case"]["assessment"]
         if assessment["conflicts"]:
@@ -42,6 +42,13 @@ def build_graph(agent, checkpointer, tools):
             objective = "Compare options and calculate value for the current pilot scope."
         return update_result(state, step="check_readiness", objective=objective,
                              conflicts=assessment["conflicts"])
+
+    def retrieve_evidence(state):
+        result = state["result"]
+        findings = library.answer(result["note"])
+        return update_result(state, step="retrieve_evidence", research=findings,
+                             status="research_ready", message=findings["message"],
+                             objective="Find supporting evidence and surface disagreements for review.")
 
     def extract_evidence(state):
         note = state["result"]["note"]
@@ -114,6 +121,7 @@ def build_graph(agent, checkpointer, tools):
 
     graph = StateGraph(AssessmentState)
     graph.add_node("check_readiness", check_readiness)
+    graph.add_node("retrieve_evidence", retrieve_evidence, retry_policy=TOOL_RETRY)
     graph.add_node("extract_evidence", extract_evidence, retry_policy=MODEL_RETRY)
     graph.add_node("review_evidence", review_evidence)
     graph.add_node("plan", plan, retry_policy=MODEL_RETRY)
@@ -124,12 +132,15 @@ def build_graph(agent, checkpointer, tools):
     graph.add_node("wait_for_human", wait_for_human)
     graph.add_edge(START, "check_readiness")
     def next_after_readiness(state):
+        if state["result"].get("research_requested"):
+            return "retrieve_evidence"
         if state["result"]["note"]:
             return "extract_evidence"
         return "request_evidence" if state["result"]["conflicts"] else "plan"
 
     graph.add_conditional_edges("check_readiness", next_after_readiness,
-                                ["extract_evidence", "request_evidence", "plan"])
+                                ["retrieve_evidence", "extract_evidence", "request_evidence", "plan"])
+    graph.add_edge("retrieve_evidence", END)
     graph.add_edge("extract_evidence", "review_evidence")
     graph.add_edge("review_evidence", "wait_for_human")
     graph.add_conditional_edges("plan", lambda s: s["first_tool"], ["compare_options", "model_value"])
@@ -144,26 +155,28 @@ def build_graph(agent, checkpointer, tools):
 
 
 class AssessmentWorkflow:
-    def __init__(self, agent, checkpoint_path, tools=None):
+    def __init__(self, agent, checkpoint_path, tools=None, library=None):
         self.agent = agent
+        self.library = library
         self.tools = tools if tools is not None else AssessmentTools()
         self.checkpoint_path = checkpoint_path
         self.locks = [Lock() for _ in range(32)]
 
-    def run(self, case, note=None):
-        thread_id = case["id"]
+    def run(self, case, note=None, research=False):
+        thread_id = case["id"] + (":research" if research else "")
         config = {"configurable": {"thread_id": thread_id}}
         initial = {
             "case": case, "first_tool": "",
             "result": {
                 "revision": case["revision"], "mode": "model" if self.agent.planner or self.agent.extractor else "demo",
                 "steps": [], "model_roles": {}, "proposal": None, "brief": None, "note": note,
+                "research_requested": research,
             },
         }
         with self.locks[hash(thread_id) % len(self.locks)], SqliteSaver.from_conn_string(
             str(self.checkpoint_path)
         ) as saver:
-            graph = build_graph(self.agent, saver, self.tools)
+            graph = build_graph(self.agent, saver, self.tools, self.library)
             checkpoint = graph.get_state(config)
             previous = checkpoint.values.get("result", {})
             previous_revision = previous.get("revision")

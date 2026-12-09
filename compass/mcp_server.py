@@ -3,11 +3,13 @@ from typing import Any
 from mcp.server.fastmcp import FastMCP
 
 from .brief import make_brief
-from .domain import Evidence, Intake
+from .domain import Evidence, Intake, Label
+from .retrieval import EvidenceLibrary
 from .store import Store
 
 
 def create_server(store):
+    library = EvidenceLibrary(store.path.with_suffix(".retrieval.sqlite3"))
     server = FastMCP(
         "CareOps Compass",
         instructions=(
@@ -50,6 +52,11 @@ def create_server(store):
         """Calculate low, base and high monthly staff capacity using saved inputs."""
         assessment = store.get(case_id)["assessment"]
         return {"value": assessment["value"], "sources": assessment["sources"]}
+
+    @server.tool()
+    def retrieve_evidence(question: Label) -> dict[str, Any]:
+        """Find cited excerpts and conflicting estimates in the synthetic referral document library."""
+        return library.answer(question)
 
     @server.tool()
     def generate_decision_brief(case_id: str) -> str:

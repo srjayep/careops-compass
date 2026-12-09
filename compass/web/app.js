@@ -3,6 +3,7 @@ const createForm = byId("create");
 const evidenceForm = byId("record");
 const agentForm = byId("agent-form");
 const agentRuns = new Map();
+const researchRuns = new Map();
 const runningAgents = new Set();
 const stepNames = {
   check_readiness: "Checked readiness", extract_evidence: "Read evidence note",
@@ -113,7 +114,17 @@ function renderAgent(item) {
   const saved = agentRuns.get(item.id);
   const run = saved?.revision === item.revision ? saved : null;
   const running = runningAgents.has(item.id);
-  agentForm.querySelector("button[type=submit]").disabled = running;
+  for (const button of agentForm.querySelectorAll("button[type=submit]")) button.disabled = running;
+  const searched = researchRuns.get(item.id);
+  const research = searched?.revision === item.revision ? searched : null;
+  byId("research-result").hidden = !research;
+  byId("research-message").textContent = research?.message || "";
+  byId("research-citations").replaceChildren(...(research?.research?.citations || []).map((citation) => {
+    const entry = element("li");
+    entry.append(element("strong", citation.title + " · " + citation.section + " [" + citation.id + "]"),
+      element("p", citation.excerpt));
+    return entry;
+  }));
   byId("agent-mode").textContent = run ? (run.mode === "model" ? "Model-assisted" : "Synthetic demo mode") : "";
   byId("agent-message").textContent = running ? "Assessing the case…" : run?.message || "";
   byId("agent-steps").textContent = run?.steps.map((step) => {
@@ -135,13 +146,13 @@ async function loadAgent(caseId) {
   render();
 }
 
-async function runAgent(caseId, message = null) {
+async function runAgent(caseId, message = null, research = false) {
   if (runningAgents.has(caseId)) return;
   runningAgents.add(caseId);
   render();
   try {
-    const run = await api("/" + caseId + "/agent", {message});
-    agentRuns.set(caseId, run);
+    const run = await api("/" + caseId + "/agent", {message, research});
+    (research ? researchRuns : agentRuns).set(caseId, run);
   } finally {
     runningAgents.delete(caseId);
     render();
@@ -151,7 +162,7 @@ async function runAgent(caseId, message = null) {
 agentForm.addEventListener("submit", (event) => {
   event.preventDefault();
   const note = agentForm.elements.message.value.trim();
-  action(() => runAgent(selected, note || null));
+  action(() => runAgent(selected, note || null, event.submitter?.id === "search-library"));
 });
 
 byId("review-proposal").addEventListener("click", () => {

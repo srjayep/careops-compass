@@ -48,12 +48,18 @@
             <p id="agent-steps"></p>
             <p id="agent-plan"></p>
             <form id="agent-form">
-              <label>Evidence note<input name="message" maxlength="500" placeholder="Synthetic time study found 3 minutes saved"></label>
+              <label>Evidence note or question<input name="message" maxlength="500" placeholder="Synthetic time study found 3 minutes saved"></label>
               <div class="agent-actions">
                 <button type="submit">Run agent</button>
+                <button type="submit" id="search-library">Search evidence library</button>
                 <button type="button" id="review-proposal" hidden>Review proposed evidence</button>
               </div>
             </form>
+            <div id="research-result" hidden>
+              <h4>Document evidence</h4>
+              <p id="research-message" role="status"></p>
+              <ul id="research-citations"></ul>
+            </div>
           </section>
           <div class="callout">
             <h3 id="recommendation"></h3>

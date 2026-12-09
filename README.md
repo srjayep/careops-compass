@@ -65,6 +65,14 @@ The web agent uses a LangGraph graph with named nodes for readiness, extraction,
 3. Add a verified **Synthetic single-clinic count** of **500 monthly cases**. The base estimate becomes **10.5 hours** and the brief advances to revision 3.
 4. Record a verified integration confirmation for the new clinic scope, then download the brief. The document classification scenario demonstrates an AI-assisted recommendation. Scheduling discovery demonstrates a request for more evidence.
 
+### Search the synthetic evidence library
+
+In an assessment, enter a question in **Evidence note or question** and choose **Search evidence library**. Try **“Which study estimates minutes saved per adopted referral?”** Compass cites the network and clinic studies and flags their conflicting **3-minute** and **5-minute** estimates. Search results are separate from saved assessment evidence. A reviewer still chooses what to record.
+
+The retrieval workflow sections the bundled Markdown documents into overlapping passages, indexes keyword matches in SQLite FTS5, stores passage embeddings, and combines both rankings. It reranks the candidates using passage relevance and returns short source excerpts with document, section, and passage citations. The answer is extractive and flags disagreements that appear in the retrieved passages.
+
+The default offline search uses feature-hashed vectors and a small referral vocabulary. To use neural embeddings, set `CAREOPS_EMBEDDING_MODEL=text-embedding-3-small` and `OPENAI_API_KEY` before starting the server. The synthetic collection is indexed in the SQLite file next to `CAREOPS_DB` with a `.retrieval.sqlite3` suffix. Search is also available through the MCP `retrieve_evidence` tool.
+
 ### Try the recovery scenario
 
 1. Complete the referral case at **2,000 monthly referrals** and **3 minutes saved per adopted case**. Compass estimates **42 staff hours per month**.

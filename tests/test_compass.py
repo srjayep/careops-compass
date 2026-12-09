@@ -69,7 +69,8 @@ def test_mcp_stdio(tmp_path):
             async with ClientSession(reader, writer) as session:
                 await session.initialize()
                 tools = {tool.name for tool in (await session.list_tools()).tools}
-                assert len(tools) == 7
+                assert len(tools) == 8
+                assert "retrieve_evidence" in tools
                 created = await session.call_tool("create_assessment", {"intake": {
                     "request": "Reduce the referral backlog", "owner": "Patient Access", "scenario": "referral",
                 }})

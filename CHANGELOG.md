@@ -1,5 +1,11 @@
 # Changelog
 
+## Document evidence retrieval
+
+- Added a synthetic referral document library, passage chunking, hybrid retrieval, reranking, and citation-grounded excerpts.
+- Added a search branch to the web agent and a retrieval tool for MCP hosts. Research leaves the case and any pending human review intact.
+- Added optional neural embeddings and tests for source citations, disagreement detection, abstention, and index reuse.
+
 ## Assessment recovery and replanning
 
 [Commit `693ff94`](https://github.com/srjayep/careops-compass/commit/693ff944658fe482929c750e7b37c724e7605b93)

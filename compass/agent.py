@@ -22,6 +22,7 @@ TOOLS = {
 
 class AgentInput(BaseModel):
     message: Label | None = None
+    research: bool = False
 
 
 class ModelUnavailable(Exception):

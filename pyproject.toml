@@ -19,4 +19,4 @@ careops-mcp = "compass.mcp_server:main"
 include = ["compass*"]
 
 [tool.setuptools.package-data]
-compass = ["web/*"]
+compass = ["web/*", "corpus/*.md"]
