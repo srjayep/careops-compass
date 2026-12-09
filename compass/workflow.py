@@ -1,5 +1,6 @@
 """Durable orchestration for the assessment agent."""
 
+import json
 from threading import Lock
 from typing import Any, TypedDict
 
@@ -10,6 +11,8 @@ from langgraph.types import Command, RetryPolicy, interrupt
 from .agent import ModelUnavailable, RetryableModelError, TOOLS
 from .assessment_tools import AssessmentTools, ToolUnavailable
 from .brief import make_brief
+from .context import MAX_CONTEXT_BYTES, planning_context
+from .telemetry import Trace
 
 MODEL_RETRY = RetryPolicy(
     initial_interval=0.1, max_attempts=3, retry_on=RetryableModelError,
@@ -31,7 +34,7 @@ def update_result(state, *, step=None, **changes):
     return {"result": {**result, **changes, "steps": steps}}
 
 
-def build_graph(agent, checkpointer, tools, library):
+def build_graph(agent, checkpointer, tools, library, memory, trace):
     def check_readiness(state):
         assessment = state["case"]["assessment"]
         if assessment["conflicts"]:
@@ -52,11 +55,12 @@ def build_graph(agent, checkpointer, tools, library):
 
     def extract_evidence(state):
         note = state["result"]["note"]
-        fields = agent.extract_fields(note)
+        fields = trace.call("evidence_extraction_model", agent.extract_fields, note,
+                            metadata={"prompt_template": "evidence-v1", "input_bytes": len(note.encode())})
         proposal = agent.validate_proposal(fields)
         # A valid empty object means the note contained no supported facts.
         if agent.extractor and fields != {} and not proposal:
-            fields = agent.extract_fields(note, feedback=(
+            fields = trace.call("evidence_extraction_repair", agent.extract_fields, note, (
                 "The prior evidence object failed validation. Return supported fields with valid "
                 "types and ranges, or an empty evidence object if the note is unclear."
             ))
@@ -71,25 +75,37 @@ def build_graph(agent, checkpointer, tools, library):
         else:
             status = "awaiting_evidence"
             message = "I couldn’t identify a specific measurement. " + state["case"]["assessment"]["next_question"]
-        return update_result(state, status=status, message=message)
+        return update_result(state, status=status, message=message,
+                             escalation={"role": "assessment reviewer", "reason": status})
 
     def plan(state):
         if not agent.planner:
             return {"first_tool": "compare_options"}
         permitted = {name: TOOLS[name] for name in ("compare_options", "model_value")}
-        context = {
-            "allowed": permitted,
-            "request": state["case"]["request"],
-            "assessment": state["case"]["assessment"],
-            "steps": state["result"]["steps"],
-        }
-        decision = agent.planner(context)
+        def context_with(sources):
+            return planning_context(state["case"], sources, memory, allowed=permitted,
+                                    steps=state["result"]["steps"])
+
+        try:
+            context = trace.call("assemble_context", context_with, library)
+        except ToolUnavailable:
+            context = context_with(None)
+
+        def choose(context):
+            return trace.call("planner_model", agent.planner, context, metadata={
+                "prompt_template": "assessment-planner-v2",
+                "input_bytes": len(json.dumps(context).encode()),
+                "citation_count": len(context["document_evidence"]),
+            })
+
+        decision = choose(context)
         tool = decision.get("tool")
         if tool not in tuple(permitted):
-            decision = agent.planner({
-                **context,
-                "validation_feedback": "The previous tool was unavailable. Choose an exact allowed tool name.",
-            })
+            feedback = "Choose an exact allowed tool name. The previous selection was unavailable."
+            repair = {**context, "validation_feedback": feedback}
+            while len(json.dumps(repair).encode()) > MAX_CONTEXT_BYTES and repair["document_evidence"]:
+                repair["document_evidence"] = repair["document_evidence"][:-1]
+            decision = choose(repair)
             tool = decision.get("tool")
         if tool not in tuple(permitted):
             raise ModelUnavailable("The model requested a step outside the assessment workflow.")
@@ -103,6 +119,7 @@ def build_graph(agent, checkpointer, tools, library):
 
     def request_evidence(state):
         return update_result(state, status="awaiting_evidence",
+                             escalation={"role": "assessment reviewer", "reason": "evidence_required"},
                              message=state["case"]["assessment"]["next_question"])
 
     def generate_brief(state):
@@ -120,16 +137,16 @@ def build_graph(agent, checkpointer, tools, library):
         return interrupt({"status": result["status"], "message": result["message"]})
 
     graph = StateGraph(AssessmentState)
-    graph.add_node("check_readiness", check_readiness)
-    graph.add_node("retrieve_evidence", retrieve_evidence, retry_policy=TOOL_RETRY)
-    graph.add_node("extract_evidence", extract_evidence, retry_policy=MODEL_RETRY)
-    graph.add_node("review_evidence", review_evidence)
-    graph.add_node("plan", plan, retry_policy=MODEL_RETRY)
-    graph.add_node("compare_options", compare_options, retry_policy=TOOL_RETRY)
-    graph.add_node("model_value", model_value, retry_policy=TOOL_RETRY)
-    graph.add_node("request_evidence", request_evidence)
-    graph.add_node("generate_brief", generate_brief)
-    graph.add_node("wait_for_human", wait_for_human)
+    graph.add_node("check_readiness", trace.wrap(check_readiness))
+    graph.add_node("retrieve_evidence", trace.wrap(retrieve_evidence), retry_policy=TOOL_RETRY)
+    graph.add_node("extract_evidence", trace.wrap(extract_evidence), retry_policy=MODEL_RETRY)
+    graph.add_node("review_evidence", trace.wrap(review_evidence))
+    graph.add_node("plan", trace.wrap(plan), retry_policy=MODEL_RETRY)
+    graph.add_node("compare_options", trace.wrap(compare_options), retry_policy=TOOL_RETRY)
+    graph.add_node("model_value", trace.wrap(model_value), retry_policy=TOOL_RETRY)
+    graph.add_node("request_evidence", trace.wrap(request_evidence))
+    graph.add_node("generate_brief", trace.wrap(generate_brief))
+    graph.add_node("wait_for_human", trace.wrap(wait_for_human))
     graph.add_edge(START, "check_readiness")
     def next_after_readiness(state):
         if state["result"].get("research_requested"):
@@ -162,7 +179,8 @@ class AssessmentWorkflow:
         self.checkpoint_path = checkpoint_path
         self.locks = [Lock() for _ in range(32)]
 
-    def run(self, case, note=None, research=False):
+    def run(self, case, note=None, research=False, *, memory=(), trace=None):
+        trace = trace if trace is not None else Trace()
         thread_id = case["id"] + (":research" if research else "")
         config = {"configurable": {"thread_id": thread_id}}
         initial = {
@@ -176,7 +194,7 @@ class AssessmentWorkflow:
         with self.locks[hash(thread_id) % len(self.locks)], SqliteSaver.from_conn_string(
             str(self.checkpoint_path)
         ) as saver:
-            graph = build_graph(self.agent, saver, self.tools, self.library)
+            graph = build_graph(self.agent, saver, self.tools, self.library, memory, trace)
             checkpoint = graph.get_state(config)
             previous = checkpoint.values.get("result", {})
             previous_revision = previous.get("revision")
@@ -201,4 +219,5 @@ class AssessmentWorkflow:
                 saved = pending.values.get("result", initial["result"])
                 status = "tool_error" if isinstance(error, ToolUnavailable) else "model_error"
                 return {**saved, "status": status, "message": str(error),
-                        "retry_from": pending.next[0] if pending.next else None}
+                        "retry_from": pending.next[0] if pending.next else None,
+                        "escalation": {"role": "workflow operator", "reason": status}}

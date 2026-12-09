@@ -135,6 +135,7 @@ function renderAgent(item) {
   const plan = [
     run?.replanned_from_revision ? "Replanned after revision " + run.replanned_from_revision + "." : null,
     run?.objective,
+    run?.escalation ? "Review needed from the " + run.escalation.role + "." : null,
   ].filter(Boolean);
   byId("agent-plan").textContent = plan.join(" ");
   byId("review-proposal").hidden = running || !run?.proposal;

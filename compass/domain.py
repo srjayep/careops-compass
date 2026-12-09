@@ -1,10 +1,13 @@
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, model_validator
 from typing_extensions import Annotated
 
-Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+from .safety import synthetic_text
+
+Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500),
+                  AfterValidator(synthetic_text)]
 Scenario = Literal["referral", "classification", "discovery"]
 Bottleneck = Literal["missing documents", "document sorting", "manual routing"]
 Metric = Literal["volume", "eligible", "adoption", "minutes"]

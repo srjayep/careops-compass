@@ -66,6 +66,16 @@ The web agent uses a LangGraph graph with named nodes for readiness, extraction,
 3. Add a verified **Synthetic single-clinic count** of **500 monthly cases**. The base estimate becomes **10.5 hours** and the brief advances to revision 3.
 4. Record a verified integration confirmation for the new clinic scope, then download the brief. The document classification scenario demonstrates an AI-assisted recommendation. Scheduling discovery demonstrates a request for more evidence.
 
+### Review and trace an assessment
+
+Compass carries forward the case status and recent outcomes so reviewers can pick up where they left off. The planner selects up to three useful document excerpts and uses a 4 KiB context budget. It uses recent outcome summaries in place of replaying prior notes. MCP hosts can read the same bounded context at `careops://cases/{case_id}/context`.
+
+When Compass needs human input, the assessment identifies the role that should review it. Tool or model failures that exhaust retries are handed back to the workflow operator. The case audit at `GET /api/cases/{case_id}/audit` records evidence changes and agent outcomes. Its traces record step duration, failure types, prompt template names, input sizes, and citation counts without copying prompts, evidence notes, or excerpts into the trace. `GET /api/cases/{case_id}/telemetry` compares the most recent ten runs with the preceding ten for failures, latency, and searches with citations.
+
+The CI evaluation gate exercises synthetic cases for retrieval grounding, evidence conflicts, restart and retry behavior, review routing, identifier screening, and context limits. The traces and recent-window comparison support local diagnosis. Production alerting, live-model drift evaluation, authenticated reviewer identities, and regulated audit retention remain outside the demo.
+
+Use synthetic operational data only. The intake guard screens for common identifier patterns such as medical record numbers, labeled birth dates, phone numbers, and email addresses. It is a limited input check. This repository has no PHI production environment or HIPAA compliance validation.
+
 ### Search the synthetic evidence library
 
 Before proposing a pilot, use the library to check what the referral policy requires, how many referrals the clinic handles, and which time study supports the expected staff savings. When two studies give different figures, Compass shows both so the team can decide which applies to its clinic.

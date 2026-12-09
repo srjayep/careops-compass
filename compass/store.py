@@ -21,6 +21,12 @@ class Store:
                     revision INTEGER NOT NULL, result TEXT NOT NULL
                 );
                 CREATE INDEX IF NOT EXISTS agent_runs_case ON agent_runs(case_id, sequence);
+                CREATE TABLE IF NOT EXISTS audit_events (
+                    sequence INTEGER PRIMARY KEY, case_id TEXT NOT NULL REFERENCES cases(id),
+                    revision INTEGER NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL,
+                    recorded_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                CREATE INDEX IF NOT EXISTS audit_case ON audit_events(case_id, sequence);
                 CREATE TABLE IF NOT EXISTS evidence (
                     sequence INTEGER PRIMARY KEY, id TEXT UNIQUE, case_id TEXT REFERENCES cases(id), data TEXT
                 );
@@ -42,14 +48,17 @@ class Store:
         with self.connection() as db:
             db.execute("INSERT INTO cases (id, request, owner, scenario) VALUES (?, ?, ?, ?)",
                        (case_id, intake.request, intake.owner, intake.scenario))
+            self._audit(db, case_id, 1, "case_created", {})
             for evidence in seed(intake.scenario):
                 self._insert(db, case_id, evidence)
         return self.get(case_id)
 
     @staticmethod
     def _insert(db, case_id, evidence):
+        evidence_id = uuid4().hex
         db.execute("INSERT INTO evidence (id, case_id, data) VALUES (?, ?, ?)",
-                   (uuid4().hex, case_id, evidence.model_dump_json(exclude_none=True)))
+                   (evidence_id, case_id, evidence.model_dump_json(exclude_none=True)))
+        return evidence_id
 
     def add(self, case_id, evidence: Evidence):
         if not evidence.model_dump(exclude={"source", "verified", "resolve_conflicts"}, exclude_none=True):
@@ -58,10 +67,14 @@ class Store:
             updated = db.execute("UPDATE cases SET revision=revision+1 WHERE id=?", (case_id,))
             if updated.rowcount != 1:
                 raise KeyError(case_id)
-            self._insert(db, case_id, evidence)
-            return self._get(db, case_id)
+            evidence_id = self._insert(db, case_id, evidence)
+            case = self._get(db, case_id)
+            self._audit(db, case_id, case["revision"], "evidence_recorded",
+                        {"evidence_id": evidence_id, "verified": evidence.verified,
+                         "conflict_resolution": evidence.resolve_conflicts})
+            return case
 
-    def save_run(self, case_id, result):
+    def save_run(self, case_id, result, trace=()):
         with self.connection() as db:
             db.execute("BEGIN IMMEDIATE")
             case = db.execute("SELECT revision FROM cases WHERE id=?", (case_id,)).fetchone()
@@ -71,7 +84,39 @@ class Store:
                 return False
             db.execute("INSERT INTO agent_runs (case_id, revision, result) VALUES (?, ?, ?)",
                        (case_id, result["revision"], json.dumps(result)))
+            self._audit(db, case_id, result["revision"], "agent_turn", self._run_metadata(result, trace))
             return True
+
+    @staticmethod
+    def _audit(db, case_id, revision, action, detail):
+        db.execute("INSERT INTO audit_events (case_id, revision, action, detail) VALUES (?, ?, ?, ?)",
+                   (case_id, revision, action, json.dumps(detail)))
+
+    @staticmethod
+    def _run_metadata(result, trace):
+        return {**{key: result[key] for key in ("status", "escalation") if key in result}, "trace": list(trace)}
+
+    def record_research(self, case_id, result, trace=()):
+        with self.connection() as db:
+            self._audit(db, case_id, result["revision"], "evidence_search", self._run_metadata(result, trace))
+
+    def audit_history(self, case_id):
+        with self.connection() as db:
+            if db.execute("SELECT 1 FROM cases WHERE id=?", (case_id,)).fetchone() is None:
+                raise KeyError(case_id)
+            rows = db.execute(
+                "SELECT revision, action, detail, recorded_at FROM audit_events "
+                "WHERE case_id=? ORDER BY sequence DESC LIMIT 100", (case_id,),
+            )
+            return [{**dict(row), "detail": json.loads(row["detail"])} for row in rows]
+
+    def case_memory(self, case_id):
+        with self.connection() as db:
+            rows = db.execute(
+                "SELECT revision, json_extract(result, '$.status') AS status FROM agent_runs "
+                "WHERE case_id=? ORDER BY sequence DESC LIMIT 3", (case_id,),
+            )
+            return [dict(row) for row in rows]
 
     def latest_run(self, case_id):
         with self.connection() as db:

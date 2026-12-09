@@ -1,6 +1,7 @@
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -10,6 +11,7 @@ from .domain import Evidence, Intake
 from .store import Store
 from .retrieval import EvidenceLibrary
 from .workflow import AssessmentWorkflow
+from .telemetry import Trace, summarize_events
 
 
 def create_app(store=None, agent=None, tools=None):
@@ -19,6 +21,19 @@ def create_app(store=None, agent=None, tools=None):
     workflow = AssessmentWorkflow(agent, store.path.with_suffix(".checkpoints.sqlite3"),
                                   tools=tools, library=library)
     app = FastAPI(title="CareOps Compass")
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_input(request: Request, error: RequestValidationError):
+        detail = [{"loc": item["loc"], "msg": item["msg"], "type": item["type"]} for item in error.errors()]
+        return JSONResponse({"detail": detail}, status_code=422)
+
+    @app.get("/api/cases/{case_id}/audit")
+    def get_audit(case_id: str):
+        return store.audit_history(case_id)
+
+    @app.get("/api/cases/{case_id}/telemetry")
+    def get_telemetry(case_id: str):
+        return summarize_events(store.audit_history(case_id))
 
     @app.exception_handler(KeyError)
     async def missing_case(request: Request, error: KeyError):
@@ -55,10 +70,13 @@ def create_app(store=None, agent=None, tools=None):
     def run_agent(case_id: str, turn: AgentInput):
         if turn.research and not turn.message:
             raise HTTPException(422, detail="Enter a question to search the evidence library.")
-        result = workflow.run(store.get(case_id), turn.message, research=turn.research)
+        trace = Trace()
+        result = workflow.run(store.get(case_id), turn.message, research=turn.research,
+                              memory=store.case_memory(case_id), trace=trace)
         if turn.research:
+            store.record_research(case_id, result, trace.events)
             return result
-        if not store.save_run(case_id, result):
+        if not store.save_run(case_id, result, trace.events):
             raise HTTPException(409, detail="Evidence changed during this run. Run the agent again.")
         return result
 

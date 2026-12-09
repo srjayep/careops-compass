@@ -76,6 +76,11 @@ def test_mcp_stdio(tmp_path):
                 }})
                 assert not created.isError
                 case_id = created.structuredContent["id"]
+                from pydantic import AnyUrl
+
+                context = await session.read_resource(AnyUrl(f"careops://cases/{case_id}/context"))
+                assert "document_evidence" in context.contents[0].text
+                assert "referral-policy" in context.contents[0].text
                 readiness = await session.call_tool("check_readiness", {"case_id": case_id})
                 assert "minutes saved" in readiness.structuredContent["next_question"]
                 updated = await session.call_tool("record_evidence", {

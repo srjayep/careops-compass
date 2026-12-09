@@ -1,5 +1,11 @@
 # Changelog
 
+## Case memory, oversight, and evaluation
+
+- The planner uses recent case outcomes and short, cited evidence excerpts within a bounded context. MCP clients can read that context directly.
+- Case audit and telemetry records show completed steps, failures, latency, and citation counts without duplicating notes or source excerpts. The app identifies who should review a blocked assessment.
+- Added an automated synthetic evaluation gate and screening for common identifier patterns. Production PHI handling and compliance validation remain outside the demo.
+
 ## Search and verify pilot evidence
 
 [Commit `a3fd643`](https://github.com/srjayep/careops-compass/commit/a3fd64362ce57863eadb0e2e1899dafa367fc6f2)

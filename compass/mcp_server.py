@@ -1,8 +1,10 @@
+import json
 from typing import Any
 
 from mcp.server.fastmcp import FastMCP
 
 from .brief import make_brief
+from .context import planning_context
 from .domain import Evidence, Intake, Label
 from .retrieval import EvidenceLibrary
 from .store import Store
@@ -19,6 +21,11 @@ def create_server(store):
             "Use tool results for calculations, option comparisons and decision briefs."
         ),
     )
+
+    @server.resource("careops://cases/{case_id}/context")
+    def assessment_context(case_id: str) -> str:
+        """Read bounded case context, recent outcomes, and relevant synthetic citations."""
+        return json.dumps(planning_context(store.get(case_id), library, store.case_memory(case_id)))
 
     @server.tool()
     def create_assessment(intake: Intake) -> dict[str, Any]:
